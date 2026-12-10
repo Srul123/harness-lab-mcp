@@ -14,6 +14,7 @@ uv run ruff check .        # lint
 uv run ruff format .       # format
 uv run mypy                # type check (strict)
 uv run harness-lab-mcp     # run over stdio (needs GITHUB_TOKEN, see .env.example)
+uv run python scripts/live_check.py   # real-API smoke check (uses the network; not part of the tests)
 ```
 
 ## Rules
@@ -36,6 +37,7 @@ src/harness_lab/
   github_client.py  GET-only GitHub REST client, rate-limit and timeout errors
   tasks.py          candidate rules (CandidateCriteria) and task details
   models.py         pydantic tool results
+scripts/live_check.py  live check against the real API (exit 0/1/2)
 tests/              one test module per source module; factories.py holds the fixtures
 data/audit/         runtime audit logs (gitignored)
 ```

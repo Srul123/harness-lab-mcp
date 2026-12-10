@@ -76,7 +76,8 @@ Delivered:
 - Settings and the audit log.
 - The GET-only GitHub client.
 - The tools `list_candidate_tasks` and `get_task_details`.
-- 127 offline tests, including a stdio smoke test that starts the real server process.
+- 131 offline tests, including a stdio smoke test that starts the real server process.
+- `scripts/live_check.py`, a live check against the real API. It never prints the token and exits non-zero on failure.
 
 ### Stage 2: Worktree management (planned)
 - Create a git worktree of `TARGET_REPO_PATH` under `twenty-runs/` at a task's `pre_fix_commit_sha`. The original clone is never modified.

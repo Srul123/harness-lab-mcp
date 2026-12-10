@@ -48,6 +48,35 @@ uv run harness-lab-mcp     # run the server over stdio
 
 If configuration is missing or invalid, the server prints one line and exits with code 2, for example `harness-lab-mcp: configuration error: GITHUB_TOKEN: Field required`.
 
+## Live check (real GitHub)
+
+The tests never touch the network. To check the server against the real API with your token from `.env`, run from this directory:
+
+```powershell
+uv run python scripts/live_check.py                     # since 2026-09-01, limit 3
+uv run python scripts/live_check.py --since 2026-11-01 --limit 5
+```
+
+The script goes through the real MCP server and its tools, so it writes to the real audit log. It:
+
+1. Calls `list_candidate_tasks` and prints:
+   - `inspected`
+   - cap usage (`file_checks` / `max_file_checks`)
+   - `stop_reason`
+   - the rejection counts, with sample PR numbers for each reason
+2. Calls `get_task_details` on the first candidate and prints its pre-fix commit and `context_files_at_pre_fix`.
+3. Checks that the token does not appear anywhere under `AUDIT_LOG_DIR`.
+
+It never prints the token, because all of its output passes through a filter that masks it.
+
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | OK |
+| 1 | A tool failed, or the token was found in the audit log |
+| 2 | Configuration error |
+
 ## Connecting to Claude Code
 
 Register the server in **local scope from this directory**, in the session you use to drive the experiment:
