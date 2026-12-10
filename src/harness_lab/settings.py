@@ -9,13 +9,24 @@ message, never its input value.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
+from dotenv import dotenv_values
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*)/[A-Za-z0-9._-]+$")
+
+#: Old env var name -> (new name, why). A renamed variable is an error rather than
+#: silently ignored, because a stale value would change experiment behaviour unseen.
+RENAMED_SETTINGS: dict[str, tuple[str, str]] = {
+    "MAX_PRS_INSPECTED": (
+        "MAX_PR_FILE_CHECKS",
+        "the cap now counts only PRs that needed the per-PR files call",
+    ),
+}
 
 
 class SettingsError(Exception):
@@ -38,7 +49,9 @@ class Settings(BaseSettings):
     target_repo: str = Field(default="twentyhq/twenty", description="owner/name")
     target_repo_path: Path | None = Field(default=None, description="Local clone of the repo.")
     audit_log_dir: Path = Field(default=Path("data/audit"))
-    max_prs_inspected: int = Field(default=200, ge=1)
+    max_pr_file_checks: int = Field(
+        default=200, ge=1, description="Cap on PRs that need the per-PR files call."
+    )
     github_timeout_s: float = Field(default=30.0, gt=0)
     harness_run_id: str | None = Field(default=None, description="Experiment run id.")
 
@@ -89,7 +102,24 @@ def format_validation_error(error: ValidationError) -> str:
 
 def load_settings(env_file: Path | None = Path(".env")) -> Settings:
     """Load and validate settings, raising `SettingsError` with a safe message."""
+    _reject_renamed_settings(env_file)
     try:
         return Settings(_env_file=env_file)
     except ValidationError as exc:
         raise SettingsError(format_validation_error(exc)) from None
+
+
+def _reject_renamed_settings(env_file: Path | None) -> None:
+    """Fail if a renamed variable is still set (env or .env). Values are never shown."""
+    present = {name.upper() for name, value in os.environ.items() if value.strip()}
+    if env_file is not None and env_file.is_file():
+        present |= {
+            name.upper() for name, value in dotenv_values(env_file).items() if (value or "").strip()
+        }
+    problems = [
+        f"{old} was renamed to {new} ({why})"
+        for old, (new, why) in RENAMED_SETTINGS.items()
+        if old in present
+    ]
+    if problems:
+        raise SettingsError("; ".join(problems))

@@ -4,6 +4,26 @@ Newest first. Each entry gives the date, the decision, the reason, and the alter
 
 ---
 
+## 2026-12-10: Cap counts only PRs that needed the files call; `MAX_PRS_INSPECTED` renamed to `MAX_PR_FILE_CHECKS`
+- **Decision:**
+  - The cap now bounds API cost. It counts only PRs that needed the per-PR `/pulls/{n}/files` call.
+  - PRs rejected from list data alone (`not_merged`, `no_closing_reference`) are free. They are still counted in `inspected` and in `rejections`.
+  - The result reports `file_checks` (cap usage) next to `max_file_checks`.
+  - The stop reason `inspection_cap` is now `file_check_cap`.
+  - The setting was renamed to `MAX_PR_FILE_CHECKS` because its meaning changed.
+  - If the old `MAX_PRS_INSPECTED` is still set (env or `.env`, non-empty), startup fails with an error that names the new variable. The value is never printed.
+- **Reason:**
+  - The cap exists to bound API calls. Free rejections were using it up, which shortened the search window.
+  - `extra="ignore"` would otherwise silently ignore a stale variable, and with it the experimenter's intended cap.
+- **Alternatives:**
+  - Keeping the old name as an alias. Rejected because the semantics changed, and a silent alias would hide that.
+  - Silently ignoring the old name. Rejected because the experiment would run with a different cap than intended.
+
+## 2026-12-10: Report rejected PR numbers per reason (`rejected_prs`)
+- **Decision:** `CandidateSearchResult.rejected_prs` lists the PR numbers behind each rejection count.
+- **Reason:** The thesis must show why PRs were excluded, and individual exclusions need to be checkable by hand. An example is sampling `rebase_merge` rejections to validate the heuristic. The cost is a few hundred integers at most.
+- **Alternatives:** Counts only, which can't be audited, or a separate debug tool, which goes against the brief's two-tool scope.
+
 ## 2026-12-10: Pin GitHub REST API version 2022-11-28, with a fallback for `merge_commit_sha`
 - **Decision:** Send `X-GitHub-Api-Version: 2022-11-28`, set once as a constant in `github_client.py`. If `merge_commit_sha` is ever missing, take the merge commit from the PR's `merged` issue event (`commit_id`) instead.
 - **Reason:** API version 2026-03-10 removed `merge_commit_sha` from pull request responses, and pre-fix commit resolution depends on it. Version 2022-11-28 is supported until 2028-03-10, which covers the thesis. With the fallback in place, upgrading the API version means changing only the constant.
@@ -94,7 +114,7 @@ Newest first. Each entry gives the date, the decision, the reason, and the alter
 - **Alternatives:** Resolving relative to the package location. Rejected because it is fragile with installed packages.
 
 ## 2026-12-10: Inspection cap is configured by environment variable
-- **Decision:** The cap is `MAX_PRS_INSPECTED` (default 200). The tool signature stays `list_candidate_tasks(since, limit)`.
+- **Decision:** The cap is set with an environment variable (now `MAX_PR_FILE_CHECKS`, see the newer entry above). The tool signature stays `list_candidate_tasks(since, limit)`.
 - **Reason:** This keeps the tool contract the brief specified, and the cap is set by the experimenter, not chosen per call.
 
 ## 2026-12-10: Audit writes are synchronous appends

@@ -53,7 +53,7 @@ api.github.com
    1. Not merged, or no closing reference. Both checks use the list data, so no API call.
    2. Fetch `/pulls/{n}/files` (one or more calls) and apply the file rules.
    3. Only for PRs that would otherwise be candidates: fetch `/pulls/{n}` and `/commits/{merge_sha}` and check for a rebase merge.
-3. Stop when `limit` candidates are found or when `MAX_PRS_INSPECTED` PRs have been inspected.
+3. Stop when `limit` candidates are found, or when `MAX_PR_FILE_CHECKS` PRs have needed the files call (step 2.2). PRs rejected in step 2.1 cost no API call and never use up the cap.
 
 **Data flow for `get_task_details`:**
 1. Fetch `/pulls/{n}` and `/commits/{merge_sha}`. The pre-fix commit is `parents[0]`.
@@ -76,7 +76,7 @@ Delivered:
 - Settings and the audit log.
 - The GET-only GitHub client.
 - The tools `list_candidate_tasks` and `get_task_details`.
-- 123 offline tests, including a stdio smoke test that starts the real server process.
+- 127 offline tests, including a stdio smoke test that starts the real server process.
 
 ### Stage 2: Worktree management (planned)
 - Create a git worktree of `TARGET_REPO_PATH` under `twenty-runs/` at a task's `pre_fix_commit_sha`. The original clone is never modified.
@@ -115,7 +115,7 @@ An extra tool that answers questions from the thesis papers' corpus.
 **Inputs**
 - `since`: string. An ISO date (or datetime). PRs merged on or after it count (UTC, start of day).
 - `limit`: integer, 1–100, default 20. The maximum number of candidates to return.
-- The total number of PRs inspected is capped by the `MAX_PRS_INSPECTED` setting (default 200), not by a tool argument.
+- API cost is capped by the `MAX_PR_FILE_CHECKS` setting (default 200), not by a tool argument. The cap counts only PRs that needed the per-PR files call. PRs rejected from list data alone (`not_merged`, `no_closing_reference`) are free and do not count against it.
 
 **Candidate rules.** A PR is a candidate only if all of these hold:
 1. It is merged.
@@ -126,11 +126,13 @@ An extra tool that answers questions from the thesis papers' corpus.
 6. It is not a multi-commit rebase merge.
 
 **Output**: `CandidateSearchResult`
-- `repo`, `since`, `limit`, `max_inspected`
-- `inspected`: PRs in the time window that were evaluated. This always equals the number of candidates plus the sum of the rejections.
+- `repo`, `since`, `limit`, `max_file_checks`
+- `inspected`: every PR in the time window that was evaluated, free rejections included. This always equals the number of candidates plus the sum of the rejections.
+- `file_checks`: how many of those PRs needed the files call, i.e. cap usage. It is never more than `max_file_checks`.
 - `candidates[]`: each with `pr_number`, `title`, `merged_at`, `linked_issues[]`, `package`, `test_files[]`, `changed_files`, `additions`, `deletions`.
 - `rejections`: a count per reason, with every reason present. The reasons are `not_merged`, `no_closing_reference`, `touches_migrations`, `no_test_files`, `tests_outside_packages`, `tests_in_multiple_packages` and `rebase_merge`. Each PR counts once, under the first rule it fails, in that order.
-- `stop_reason`: `limit_reached`, `inspection_cap` or `exhausted`.
+- `rejected_prs`: the PR numbers behind each count, per reason, in inspection order. They let every exclusion be audited by hand.
+- `stop_reason`: `limit_reached`, `file_check_cap` (the next PR would have needed a files call beyond the cap; it is not counted as inspected) or `exhausted`.
 
 **Errors**: the tool result has `is_error` set, with the message:
 - an invalid `since` or `limit` (`InputError`)

@@ -196,7 +196,7 @@ async def list_candidate_tasks(
     *,
     since: date,
     limit: int,
-    max_inspected: int,
+    max_file_checks: int,
     criteria: CandidateCriteria = DEFAULT_CRITERIA,
 ) -> CandidateSearchResult:
     """Find merged PRs (merged on/after `since`, UTC) that are suitable tasks.
@@ -206,11 +206,15 @@ async def list_candidate_tasks(
     the window count as inspected; merged PRs merged before `since` are outside the
     window and are skipped without counting. Rules run cheapest first, so file and
     commit lookups happen only for PRs that pass the cheaper checks.
+
+    The cap `max_file_checks` bounds API cost: it counts only PRs that needed the
+    per-PR files call. Cheap rejections (no API call) never consume it.
     """
     since_dt = datetime.combine(since, time.min, tzinfo=UTC)
-    rejections = dict.fromkeys(RejectionReason, 0)
+    rejected: dict[RejectionReason, list[int]] = {reason: [] for reason in RejectionReason}
     candidates: list[CandidateTask] = []
     inspected = 0
+    file_checks = 0
     stop_reason: str = "exhausted"
 
     pulls = gh.paginate(
@@ -222,14 +226,23 @@ async def list_candidate_tasks(
         merged_at = pr.get("merged_at")
         if merged_at and _parse_ts(merged_at) < since_dt:
             continue
-        if inspected >= max_inspected:
-            stop_reason = "inspection_cap"
+        number = int(pr["number"])
+
+        cheap = cheap_rejection(pr, repo)
+        if cheap is not None:
+            inspected += 1
+            rejected[cheap].append(number)
+            continue
+        if file_checks >= max_file_checks:
+            # This PR is not evaluated, so it is not counted as inspected.
+            stop_reason = "file_check_cap"
             break
         inspected += 1
+        file_checks += 1
 
-        outcome = await _evaluate_pr(gh, repo, pr, criteria)
+        outcome = await _evaluate_pr_files_and_merge(gh, repo, pr, criteria)
         if isinstance(outcome, RejectionReason):
-            rejections[outcome] += 1
+            rejected[outcome].append(number)
             continue
         candidates.append(outcome)
         if len(candidates) >= limit:
@@ -241,24 +254,33 @@ async def list_candidate_tasks(
             "repo": repo,
             "since": since,
             "limit": limit,
-            "max_inspected": max_inspected,
+            "max_file_checks": max_file_checks,
             "inspected": inspected,
+            "file_checks": file_checks,
             "candidates": candidates,
-            "rejections": rejections,
+            "rejections": {reason: len(prs) for reason, prs in rejected.items()},
+            "rejected_prs": rejected,
             "stop_reason": stop_reason,
         }
     )
 
 
-async def _evaluate_pr(
-    gh: GitHubClient, repo: str, pr: Mapping[str, Any], criteria: CandidateCriteria
-) -> RejectionReason | CandidateTask:
-    number = int(pr["number"])
+def cheap_rejection(pr: Mapping[str, Any], repo: str) -> RejectionReason | None:
+    """Rules that need only the PR list data (no API call)."""
     if not pr.get("merged_at"):
         return RejectionReason.NOT_MERGED
-    issues = parse_closing_issues(pr.get("body"), repo)
-    if not issues:
+    if not parse_closing_issues(pr.get("body"), repo):
         return RejectionReason.NO_CLOSING_REFERENCE
+    return None
+
+
+async def _evaluate_pr_files_and_merge(
+    gh: GitHubClient, repo: str, pr: Mapping[str, Any], criteria: CandidateCriteria
+) -> RejectionReason | CandidateTask:
+    """Rules that need API calls: the files call, then (for would-be candidates)
+    the PR detail and merge commit. Assumes `cheap_rejection` passed."""
+    number = int(pr["number"])
+    issues = parse_closing_issues(pr.get("body"), repo)
 
     files = [f async for f in gh.paginate(f"/repos/{repo}/pulls/{number}/files")]
     evaluation = evaluate_files(files, criteria)

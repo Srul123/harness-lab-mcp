@@ -93,7 +93,7 @@ def create_server(settings: Settings, gh: GitHubClient | None = None) -> MCPServ
             repo,
             since=parse_since(since),
             limit=limit,
-            max_inspected=settings.max_prs_inspected,
+            max_file_checks=settings.max_pr_file_checks,
         )
 
     async def get_task_details(

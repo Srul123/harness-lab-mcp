@@ -37,13 +37,19 @@ class CandidateSearchResult(BaseModel):
     repo: str
     since: date
     limit: int
-    max_inspected: int
-    inspected: int = Field(description="PRs in the time window that were evaluated")
+    max_file_checks: int = Field(description="Cap on PRs that needed the per-PR files call")
+    inspected: int = Field(
+        description="PRs in the time window that were evaluated (= candidates + rejections)"
+    )
+    file_checks: int = Field(description="PRs that needed the files call (cap usage)")
     candidates: list[CandidateTask]
     rejections: dict[RejectionReason, int] = Field(
         description="Count per rejection reason (every reason present, zeros included)"
     )
-    stop_reason: Literal["limit_reached", "inspection_cap", "exhausted"]
+    rejected_prs: dict[RejectionReason, list[int]] = Field(
+        description="PR numbers per rejection reason, in inspection order (for auditing)"
+    )
+    stop_reason: Literal["limit_reached", "file_check_cap", "exhausted"]
 
 
 class ChangedFile(BaseModel):

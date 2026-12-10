@@ -21,7 +21,7 @@ def test_defaults(fake_token_env: str) -> None:
     assert settings.repo_owner == "twentyhq"
     assert settings.repo_name == "twenty"
     assert settings.audit_log_dir == Path("data/audit")
-    assert settings.max_prs_inspected == 200
+    assert settings.max_pr_file_checks == 200
     assert settings.target_repo_path is None
     assert settings.harness_run_id is None
     assert settings.github_token.get_secret_value() == FAKE_TOKEN
@@ -71,12 +71,35 @@ def test_target_repo_path_must_exist(
     assert load_settings().target_repo_path == tmp_path
 
 
-def test_max_prs_inspected_must_be_positive(
+def test_max_pr_file_checks_must_be_positive(
     monkeypatch: pytest.MonkeyPatch, fake_token_env: str
 ) -> None:
-    monkeypatch.setenv("MAX_PRS_INSPECTED", "0")
-    with pytest.raises(SettingsError, match="MAX_PRS_INSPECTED"):
+    monkeypatch.setenv("MAX_PR_FILE_CHECKS", "0")
+    with pytest.raises(SettingsError, match="MAX_PR_FILE_CHECKS"):
         load_settings()
+
+
+def test_renamed_variable_in_env_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, fake_token_env: str
+) -> None:
+    monkeypatch.setenv("MAX_PRS_INSPECTED", "150")
+    with pytest.raises(SettingsError) as exc_info:
+        load_settings()
+    message = str(exc_info.value)
+    assert message.startswith("MAX_PRS_INSPECTED was renamed to MAX_PR_FILE_CHECKS")
+    assert "150" not in message
+
+
+def test_renamed_variable_in_dotenv_is_an_error(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(f"GITHUB_TOKEN={FAKE_TOKEN}\nMAX_PRS_INSPECTED=200\n")
+    with pytest.raises(SettingsError, match="renamed to MAX_PR_FILE_CHECKS") as exc_info:
+        load_settings()
+    assert FAKE_TOKEN not in str(exc_info.value)
+
+
+def test_blank_renamed_variable_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(f"GITHUB_TOKEN={FAKE_TOKEN}\nMAX_PRS_INSPECTED=\n")
+    assert load_settings().max_pr_file_checks == 200
 
 
 def test_token_not_in_repr_str_or_dump(fake_token_env: str) -> None:

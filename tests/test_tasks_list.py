@@ -76,7 +76,7 @@ async def gh(respx_mock: respx.MockRouter) -> AsyncIterator[GitHubClient]:
 async def test_counts_every_rejection_reason(
     gh: GitHubClient, respx_mock: respx.MockRouter
 ) -> None:
-    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_inspected=200)
+    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_file_checks=200)
 
     assert [c.pr_number for c in result.candidates] == [108, 110]
     assert result.inspected == 9  # 101..108 and 110; 109 outside window; 111 stops
@@ -91,6 +91,13 @@ async def test_counts_every_rejection_reason(
         RejectionReason.REBASE_MERGE: 1,
     }
     assert result.inspected == len(result.candidates) + sum(result.rejections.values())
+    assert result.file_checks == 7  # 103..108 and 110; cheap rejections 101/102 are free
+    assert result.max_file_checks == 200
+    assert result.rejected_prs[RejectionReason.NOT_MERGED] == [101]
+    assert result.rejected_prs[RejectionReason.REBASE_MERGE] == [107]
+    assert all(
+        len(result.rejected_prs[reason]) == count for reason, count in result.rejections.items()
+    )
 
     first = result.candidates[0]
     assert first.linked_issues == [8]
@@ -104,7 +111,7 @@ async def test_cheap_rejections_make_no_extra_calls(
     gh: GitHubClient, respx_mock: respx.MockRouter
 ) -> None:
     # Any call for 101/102/109 files would hit an unmocked route and raise.
-    await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_inspected=200)
+    await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_file_checks=200)
     called = {str(call.request.url.path) for call in respx_mock.calls}
     for number in (101, 102, 109, 111):
         assert f"/repos/{REPO}/pulls/{number}/files" not in called
@@ -114,18 +121,32 @@ async def test_cheap_rejections_make_no_extra_calls(
 
 
 async def test_stops_at_limit(gh: GitHubClient) -> None:
-    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=1, max_inspected=200)
+    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=1, max_file_checks=200)
     assert [c.pr_number for c in result.candidates] == [108]
     assert result.stop_reason == "limit_reached"
     assert result.inspected == 8
+    assert result.file_checks == 6
 
 
-async def test_stops_at_inspection_cap(gh: GitHubClient) -> None:
-    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_inspected=3)
-    assert result.inspected == 3
-    assert result.stop_reason == "inspection_cap"
+async def test_cap_counts_only_prs_that_needed_the_files_call(
+    gh: GitHubClient, respx_mock: respx.MockRouter
+) -> None:
+    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_file_checks=3)
+    assert result.stop_reason == "file_check_cap"
+    assert result.file_checks == 3  # 103, 104, 105
+    assert result.inspected == 5  # plus the free rejections 101 and 102
     assert result.candidates == []
-    assert sum(result.rejections.values()) == 3
+    assert sum(result.rejections.values()) == 5
+    called = {str(call.request.url.path) for call in respx_mock.calls}
+    assert f"/repos/{REPO}/pulls/106/files" not in called  # the PR that hit the cap
+
+
+async def test_cheap_rejections_do_not_consume_the_cap(gh: GitHubClient) -> None:
+    result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=10, max_file_checks=1)
+    assert result.file_checks == 1
+    assert result.inspected == 3  # 101 and 102 (free) plus 103
+    assert result.rejected_prs[RejectionReason.NOT_MERGED] == [101]
+    assert result.rejected_prs[RejectionReason.NO_CLOSING_REFERENCE] == [102]
 
 
 async def test_paginates_pull_list(respx_mock: respx.MockRouter) -> None:
@@ -136,7 +157,8 @@ async def test_paginates_pull_list(respx_mock: respx.MockRouter) -> None:
         respx.MockResponse(json=PULLS[10:]),
     ]
     async with GitHubClient(SecretStr(FAKE_TOKEN)) as gh:
-        result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=5, max_inspected=200)
+        result = await list_candidate_tasks(gh, REPO, since=SINCE, limit=5, max_file_checks=200)
     assert route.call_count == 2
     assert result.inspected == 2
+    assert result.file_checks == 0
     assert result.stop_reason == "exhausted"
