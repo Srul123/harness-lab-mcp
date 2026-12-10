@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import respx
 
 FAKE_TOKEN = "ghp_FAKE_TEST_TOKEN_DO_NOT_USE_0123456789"
 
@@ -38,3 +39,11 @@ def fake_token_env(monkeypatch: pytest.MonkeyPatch) -> str:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def respx_mock() -> Iterator[respx.MockRouter]:
+    """Every test runs with httpx mocked: an unmocked request raises instead of
+    reaching the network. Overrides respx's own fixture of the same name."""
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+        yield router
