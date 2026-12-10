@@ -76,7 +76,7 @@ Delivered:
 - Settings and the audit log.
 - The GET-only GitHub client.
 - The tools `list_candidate_tasks` and `get_task_details`.
-- 123 offline tests, plus a stdio smoke test.
+- 123 offline tests, including a stdio smoke test that starts the real server process.
 
 ### Stage 2: Worktree management (planned)
 - Create a git worktree of `TARGET_REPO_PATH` under `twenty-runs/` at a task's `pre_fix_commit_sha`. The original clone is never modified.
