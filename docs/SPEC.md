@@ -1,6 +1,6 @@
 # harness-lab-mcp: Specification
 
-This specification covers the whole system and is updated at the end of every task (see AGENTS.md). Last updated 2026-12-10, at the end of Stage 1.
+This specification covers the whole system and is updated at the end of every task (see AGENTS.md). Last updated 2026-12-11, after the Stage 1 live verification.
 
 ## 1. Purpose
 
@@ -65,7 +65,7 @@ api.github.com
 
 | # | Stage | Status |
 | --- | --- | --- |
-| 1 | Read-only GitHub tools and audit log | **done** (2026-12-10). Live verification still pending, see below |
+| 1 | Read-only GitHub tools and audit log | **done** (2026-12-10). Live verification done 2026-12-11 |
 | 2 | Worktree management | planned |
 | 3 | Eval runner | planned |
 | 4 | Metrics, A/B comparison and observability | planned |
@@ -79,19 +79,16 @@ Delivered:
 - 131 offline tests, including a stdio smoke test that starts the real server process.
 - `scripts/live_check.py`, a live check against the real API. It never prints the token and exits non-zero on failure.
 
-**Pending: live verification (the last step of Stage 1).** These have not run yet. The task is not closed until the results are recorded here and in DECISIONS.md.
-1. Run `uv run python scripts/live_check.py`, which uses since=2026-09-01 and limit=3. Record:
-   - `inspected`
-   - cap usage (`file_checks` / `max_file_checks`)
-   - `stop_reason`
-   - the rejection counts for each reason
-   - the first candidate's `pre_fix_commit_sha` and `context_files_at_pre_fix`
-2. Check the `rebase_merge` heuristic. Take 2 PRs from `rejected_prs.rebase_merge` and verify on GitHub whether each was really rebase-merged. If they were in fact squash merges, the heuristic is too aggressive: fix it, and add a regression test.
-3. Repeat the API-version probe with the token (open question 2).
+**Live verification (done 2026-12-11).** Full results: [live-check-2026-12-11.md](live-check-2026-12-11.md).
+- `live_check.py` (since=2026-09-01, limit=3) exited 0. It inspected 66 PRs, used 5 of 200 file checks, and stopped with `limit_reached`. It found 3 candidates (#33025, #32999, #32998). Rejections: 60 `no_closing_reference`, 2 `no_test_files`, 1 `not_merged`, 0 for every other reason. The token did not appear in the audit log.
+- For #33025, `get_task_details` gave pre-fix `41d2596e`, with `AGENTS.md` and `CLAUDE.md` both present. In the local clone, the added test file is absent at the pre-fix commit and the modified one differs from its version at the merge commit, as required.
+- The `rebase_merge` heuristic could not be checked by hand, because no PR was rejected for it. It is still unvalidated against a real rebase merge.
+- The authenticated API-version probe resolved open question 2 (see §6).
 
 ### Stage 2: Worktree management (planned)
 - Create a git worktree of `TARGET_REPO_PATH` under `twenty-runs/` at a task's `pre_fix_commit_sha`. The original clone is never modified.
-- For config B, strip the context files: `AGENTS.md`, `CLAUDE.md`, skills directories, MCP config and hooks. The list will extend `CandidateCriteria.context_file_paths`.
+- For config B, strip the context files: `AGENTS.md`, `CLAUDE.md`, skills directories, MCP config and hooks. The list will extend `CandidateCriteria.context_file_paths`. twenty's pre-fix trees also have a `.claude/` directory.
+- Handle symlinked context files. In twenty, `AGENTS.md` is a symlink to `CLAUDE.md`, and a Windows clone with `core.symlinks=false` checks it out as a text file containing `CLAUDE.md`. Config A must present it the way upstream does, and config B must remove both.
 - Remove the fix's test files from the worktree so the answer key stays hidden.
 - Clean up worktrees.
 
@@ -210,8 +207,5 @@ An extra tool that answers questions from the thesis papers' corpus.
 ## 6. Open questions
 
 1. **Manually linked issues.** The REST API only shows closing keywords in the PR body. Issues linked by hand in the GitHub sidebar are visible only through GraphQL `closingIssuesReferences`. Should a GraphQL lookup be added so such PRs are not rejected as `no_closing_reference`?
-2. **Was `merge_commit_sha` really removed in API version 2026-03-10?** On 2026-12-10, two unauthenticated GETs were sent for `/pulls/33039`, one with `X-GitHub-Api-Version: 2022-11-28` and one with `2026-03-10`. In both responses:
-   - The `x-github-api-version-selected` header said `2022-11-28`, so GitHub ignored the 2026-03-10 request.
-   - The payload still included `merge_commit_sha`.
-
-   The probe is therefore inconclusive. It may be that 2026-03-10 is served only to authenticated requests. The next step is to repeat the GET with the token. The fallback (the merged issue event) and the 2022-11-28 pin already cover both outcomes, so only DECISIONS.md may need to change.
+2. ~~**Was `merge_commit_sha` really removed in API version 2026-03-10?**~~ **Resolved 2026-12-11: yes.** Unauthenticated requests for 2026-03-10 were served 2022-11-28 (probe of 2026-12-10). With the token, `GET /pulls/33025` requesting 2026-03-10 got `x-github-api-version-selected: 2026-03-10` and a payload without `merge_commit_sha`. With 2022-11-28 it was present. The 2022-11-28 pin is required, and the issue-event fallback is the upgrade path. See [live-check-2026-12-11.md](live-check-2026-12-11.md) and DECISIONS.md.
+3. **How common are manually linked issues?** In the 2026-12-11 live check, 60 of 66 inspected PRs (91%) were rejected as `no_closing_reference`. Some of them may have issues that were linked by hand in the sidebar, which question 1 is about. Sampling these rejections by hand would show whether a GraphQL lookup is worth its cost.

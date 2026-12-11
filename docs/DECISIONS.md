@@ -4,6 +4,19 @@ Newest first. Each entry gives the date, the decision, the reason, and the alter
 
 ---
 
+## 2026-12-11: Live verification findings. Keep the 2022-11-28 pin; plan for symlinked context files
+- **Decision:**
+  - Keep `X-GitHub-Api-Version: 2022-11-28`. It is now known to be required.
+  - Stage 2 must handle context files that are symlinks, and must include `.claude/` among the context files.
+  - The `rebase_merge` heuristic stays unchanged for now. It is still unvalidated.
+  - Results are in [live-check-2026-12-11.md](live-check-2026-12-11.md).
+- **What was surprising:**
+  - **API version.** The unauthenticated probe of 2026-12-10 was served 2022-11-28 even when it asked for 2026-03-10. With the token, GitHub does serve 2026-03-10, and in that version `merge_commit_sha` is **absent** from `GET /pulls/{n}`. The pin is therefore what keeps pre-fix resolution working, and the issue-event fallback is the only path if the pin is ever lifted.
+  - **`AGENTS.md` is a symlink to `CLAUDE.md`** in twenty (mode `120000` at the pre-fix commit of #33025). The `/contents` check reports it as present, which is correct. But a Windows clone with `core.symlinks=false` would check it out as a text file containing `CLAUDE.md`, so a worktree on this machine would give config A a different `AGENTS.md` from upstream.
+  - **91% of inspected PRs have no closing keyword** (60 of 66). The free rejections and the file-check cap did what they were meant to: only 5 files calls were needed for 3 candidates. But this share makes open question 1 (manually linked issues) matter more.
+  - **No `rebase_merge` rejections**, so the heuristic could not be checked against real data.
+- **Alternatives:** Moving to 2026-03-10 now and always using issue events. Rejected for the same reason as before: it costs one extra call per PR, and nothing gained from the new version is needed.
+
 ## 2026-12-10: Cap counts only PRs that needed the files call; `MAX_PRS_INSPECTED` renamed to `MAX_PR_FILE_CHECKS`
 - **Decision:**
   - The cap now bounds API cost. It counts only PRs that needed the per-PR `/pulls/{n}/files` call.
